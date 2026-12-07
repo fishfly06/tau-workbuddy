@@ -1,6 +1,6 @@
 {
   "name": "tau-workbuddy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -12,7 +12,7 @@
     "check": "tsc --noEmit",
     "build": "pnpm check && node build.mjs",
     "install:local": "node install-local.mjs",
-    "test": "node --test bridge.test.mjs"
+    "test": "node --test bridge.test.mjs cli-setup.test.mjs"
   },
   "dependencies": {
     "@tau/plugins": "npm:@xiongtao.xt/tau-plugins@0.76.0",

@@ -23,11 +23,12 @@ export function decodeAnswer(answer, tools) {
 const port = 48763;
 export const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
 export const dataDir = join(localAppData, 'TauWorkBuddy');
-const cli = join(dataDir, 'cli/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy');
+export const cliPrefix = join(dataDir, 'cli');
+export const cliPath = join(cliPrefix, 'node_modules/@tencent-ai/codebuddy-code/bin/codebuddy');
 const loginError = '请按插件设置中的登录命令启动 CodeBuddy CLI，并输入 /login。';
 let nodeExecutablePath;
 
-function nodeExecutable() {
+export function nodeExecutable() {
   if (!nodeExecutablePath) {
     nodeExecutablePath = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)
       .map(directory => join(directory, 'node.exe')).find(path => existsSync(path));
@@ -77,7 +78,7 @@ export async function loadCatalog(refresh = false) {
   if (!refresh && latestCatalog) return latestCatalog;
   if (!fetching) {
     fetching = Promise.all([
-      promisify(execFile)(nodeExecutable(), [cli, '--help'], {
+      promisify(execFile)(nodeExecutable(), [cliPath, '--help'], {
         cwd:dataDir, env:cliEnvironment(), windowsHide:true, timeout:20000
       }),
       localMetadata()
@@ -91,7 +92,7 @@ async function complete(body, signal, onText) {
   const tools = body.tool_choice === 'none' ? [] : body.tools ?? [];
   const instruction = 'Respond to the final turn of the supplied conversation. The JSON contains the ordered roles and their messages, including prior tool results. Follow the system and developer messages. ' +
     (tools.length ? 'To request a listed tool, output exactly TAU_TOOL_CALL followed by JSON {"name":"tool name","arguments":{...}} on one line. The caller executes it. Otherwise answer normally.' : '');
-  const child = spawn(nodeExecutable(), [cli, '-p', '--model', body.model, '--tools', '',
+  const child = spawn(nodeExecutable(), [cliPath, '-p', '--model', body.model, '--tools', '',
     '--strict-mcp-config', '--no-session-persistence', '--permission-mode', 'dontAsk',
     '--setting-sources', '', '--settings', '{"disableAllHooks":true}', '--max-turns', '1',
     '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--system-prompt', instruction], {

@@ -1,8 +1,27 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { defineBackend } from "@tau/plugins/backend";
-import { dataDir, startBridge } from "../bridge.mjs";
+import { cliPath, cliPrefix, dataDir, nodeExecutable, startBridge } from "../bridge.mjs";
+import { createCliSetup } from "../cli-setup.mjs";
+
+const noParameters = {
+  parse(value: unknown) {
+    if (value !== null) throw new Error("无需参数");
+    return null;
+  },
+};
+const textResult = {
+  parse(value: unknown) {
+    if (typeof value !== "string") throw new Error("后台返回的数据格式无效");
+    return value;
+  },
+};
+
+function npmPath() {
+  return join(dirname(nodeExecutable()), "node_modules/npm/bin/npm-cli.js");
+}
 
 async function bridgeKey() {
   const file = join(dataDir, "bridge.key");
@@ -32,10 +51,29 @@ export default defineBackend({
         await bridge.close();
         throw error;
       }
-      context.rpc.register("connection.key", {
-        input: { parse(value) { if (value !== null) throw new Error("无需参数"); return null; } },
-        output: { parse(value) { if (typeof value !== "string") throw new Error("密钥无效"); return value; } },
-      }, () => key);
+      const setup = createCliSetup({
+        discover() {
+          let npm: string;
+          try {
+            npm = npmPath();
+          } catch {
+            return "missing-node";
+          }
+          if (existsSync(cliPath)) return "ready";
+          return existsSync(npm) ? "missing-cli" : "missing-npm";
+        },
+        async install() {
+          const result = await context.process.run("node", [
+            npmPath(), "install", "--prefix", cliPrefix, "--no-audit", "--no-fund",
+            "@tencent-ai/codebuddy-code@2.189.0",
+          ], { timeoutMs: 120_000, signal: context.signal });
+          if (result.exitCode !== 0) throw new Error("安装 CodeBuddy CLI 失败");
+        },
+      });
+      const schemas = { input: noParameters, output: textResult };
+      context.rpc.register("connection.key", schemas, () => key);
+      context.rpc.register("cli.status", schemas, setup.status);
+      context.rpc.register("cli.install", schemas, setup.start);
     },
   }),
 });
