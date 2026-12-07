@@ -24,7 +24,8 @@ const port = 48763;
 export const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
 export const dataDir = join(localAppData, 'TauWorkBuddy');
 export const cliPrefix = join(dataDir, 'cli');
-export const cliPath = join(cliPrefix, 'node_modules/@tencent-ai/codebuddy-code/bin/codebuddy');
+const cliPackage = join(cliPrefix, 'node_modules/@tencent-ai/codebuddy-code');
+export const cliPath = join(cliPackage, 'bin/codebuddy');
 const loginError = '请按插件设置中的登录命令启动 CodeBuddy CLI，并输入 /login。';
 let nodeExecutablePath;
 
@@ -43,19 +44,37 @@ function cliEnvironment() {
     CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' };
 }
 
-export function catalogFromHelp(help, metadata) {
+const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+
+export function catalogFromHelp(help, metadata, fallback = []) {
   const list = /--model\s+<model>[^\n]*?Currently supported:\s*\(([^)]+)\)/i.exec(help)?.[1];
   if (!list) throw Error('无法读取国内版 CLI 的模型目录。');
   const ids = [...new Set(list.split(',').map(id => id.trim()))];
   if (!ids.every(id => /^[\w][\w./:-]*$/.test(id))) throw Error('CLI 模型目录格式无效。');
-  const byId = new Map(metadata.map(m => [m.id, m]));
+  const index = models => new Map(models.filter(m => typeof m?.id === 'string').map(m => [m.id, m]));
+  const byId = index(metadata);
+  const fallbackById = index(fallback);
   return ids.map(id => {
     const m = byId.get(id);
-    const row = {id, name:m?.name || id, object:'model', owned_by:'WorkBuddy', architecture:{input_modalities:['text']}};
-    if (Number.isSafeInteger(m?.maxInputTokens) && m.maxInputTokens > 0) row.context_length = m.maxInputTokens;
-    if (Number.isSafeInteger(m?.maxOutputTokens) && m.maxOutputTokens > 0) row.max_output_tokens = m.maxOutputTokens;
+    const fromCli = fallbackById.get(id);
+    const name = [m?.name, fromCli?.name].find(value => typeof value === 'string' && value.trim()) ?? id;
+    const row = {id, name, object:'model', owned_by:'WorkBuddy', architecture:{input_modalities:['text']}};
+    const context = [m?.maxInputTokens, fromCli?.maxInputTokens].find(positiveInt);
+    const output = [m?.maxOutputTokens, fromCli?.maxOutputTokens].find(positiveInt);
+    if (context !== undefined) row.context_length = context;
+    if (output !== undefined) row.max_output_tokens = output;
     return row;
   });
+}
+
+async function bundledMetadata() {
+  try {
+    const product = JSON.parse(await readFile(join(cliPackage, 'product.internal.json'), 'utf8'));
+    return Array.isArray(product?.models) ? product.models : [];
+  } catch {
+    // Older CLI releases can omit the bundled domestic catalog.
+    return [];
+  }
 }
 
 async function localMetadata() {
@@ -81,8 +100,9 @@ export async function loadCatalog(refresh = false) {
       promisify(execFile)(nodeExecutable(), [cliPath, '--help'], {
         cwd:dataDir, env:cliEnvironment(), windowsHide:true, timeout:20000
       }),
-      localMetadata()
-    ]).then(([{stdout}, metadata]) => latestCatalog = catalogFromHelp(stdout, metadata))
+      localMetadata(),
+      bundledMetadata(),
+    ]).then(([{stdout}, metadata, fallback]) => latestCatalog = catalogFromHelp(stdout, metadata, fallback))
       .finally(() => { fetching = undefined; });
   }
   return fetching;

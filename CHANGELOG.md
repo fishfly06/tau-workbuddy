@@ -1,3 +1,7 @@
+## 0.1.2
+
+- 只安装 CodeBuddy CLI 的用户也能在 Tau 中发现附带容量的模型。
+
 ## 0.1.1
 
 - 可在 Tau 插件设置中检查和安装 CodeBuddy CLI。

@@ -19,6 +19,22 @@ test('returns ordinary text without interpreting JSON examples as tool calls', (
   assert.deepEqual(decodeAnswer('{"name":"read"}', []), { content: '{"name":"read"}' });
 });
 
+test('fills missing model limits from the CLI catalog without exposing models outside CLI help', () => {
+  const rows = catalogFromHelp('--model <model> Currently supported: (mine, cli-only)', [
+    {id:'mine', name:'Desktop name', maxInputTokens:1000},
+    null,
+  ], [
+    {id:'mine', name:'CLI name', maxInputTokens:2000, maxOutputTokens:50},
+    {id:'cli-only', name:'CLI only', maxInputTokens:3000, maxOutputTokens:100},
+    {id:'retired', maxInputTokens:4000, maxOutputTokens:200},
+  ]);
+  assert.deepEqual(rows.map(({id, name, context_length, max_output_tokens}) =>
+    [id, name, context_length, max_output_tokens]), [
+    ['mine', 'Desktop name', 1000, 50],
+    ['cli-only', 'CLI only', 3000, 100],
+  ]);
+});
+
 test('only returns calls for tools declared by Tau', () => {
   const answer = toolPrefix + JSON.stringify({name:'lookup', arguments:{id:7}});
   const tools = [{type:'function', function:{name:'lookup'}}];
