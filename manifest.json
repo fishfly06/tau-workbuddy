@@ -8,7 +8,7 @@
     "CodeBuddy",
     "模型"
   ],
-  "version": "0.1.2",
+  "version": "0.1.3",
   "targets": {
     "desktop": {
       "minAppVersion": "0.74.0"
@@ -21,7 +21,7 @@
     "scope": "application",
     "activation": "app-ready",
     "lifetime": "persistent",
-    "reason": "按需安装 CodeBuddy CLI，并在 Tau 运行期间提供 WorkBuddy 模型连接",
+    "reason": "安装及登录 CodeBuddy CLI，并在 Tau 运行期间提供 WorkBuddy 模型连接",
     "systemAccess": ["filesystem", "network", "process"],
     "tools": [{ "id": "node", "command": "node.exe" }]
   }

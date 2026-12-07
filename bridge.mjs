@@ -26,7 +26,7 @@ export const dataDir = join(localAppData, 'TauWorkBuddy');
 export const cliPrefix = join(dataDir, 'cli');
 const cliPackage = join(cliPrefix, 'node_modules/@tencent-ai/codebuddy-code');
 export const cliPath = join(cliPackage, 'bin/codebuddy');
-const loginError = '请按插件设置中的登录命令启动 CodeBuddy CLI，并输入 /login。';
+const loginError = '请打开 WorkBuddy 插件设置并登录。';
 let nodeExecutablePath;
 
 export function nodeExecutable() {
@@ -38,7 +38,7 @@ export function nodeExecutable() {
   return nodeExecutablePath;
 }
 
-function cliEnvironment() {
+export function cliEnvironment() {
   return { ...process.env, LOCALAPPDATA: localAppData,
     APPDATA: process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'),
     CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' };

@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineBackend } from "@tau/plugins/backend";
-import { cliPath, cliPrefix, dataDir, nodeExecutable, startBridge } from "../bridge.mjs";
+import { cliEnvironment, cliPath, cliPrefix, dataDir, nodeExecutable, startBridge } from "../bridge.mjs";
 import { createCliSetup } from "../cli-setup.mjs";
+import { authenticate, checkLogin } from "../acp.mjs";
 
 const noParameters = {
   parse(value: unknown) {
@@ -51,6 +52,21 @@ export default defineBackend({
         await bridge.close();
         throw error;
       }
+      let state = "idle";
+      let loginUrl = "";
+      let operation: Promise<void> | undefined;
+      function startAuthentication(signIn: boolean) {
+        if (operation || !existsSync(cliPath) || context.signal.aborted) return state;
+        state = signIn ? "signing-in" : "checking";
+        loginUrl = "";
+        const run = async () => {
+          const options = { node: nodeExecutable(), cli: cliPath, cwd: dataDir, env: cliEnvironment(), signal: context.signal };
+          state = signIn ? await authenticate({ ...options, onUrl: (url: string) => { loginUrl = url; } }) : await checkLogin(options);
+        };
+        operation = run().catch(() => { state = signIn ? "login-failed" : "check-failed"; })
+          .finally(() => { loginUrl = ""; operation = undefined; });
+        return state;
+      }
       const setup = createCliSetup({
         discover() {
           let npm: string;
@@ -68,12 +84,18 @@ export default defineBackend({
             "@tencent-ai/codebuddy-code@2.189.0",
           ], { timeoutMs: 120_000, signal: context.signal });
           if (result.exitCode !== 0) throw new Error("安装 CodeBuddy CLI 失败");
+          startAuthentication(false);
         },
       });
       const schemas = { input: noParameters, output: textResult };
       context.rpc.register("connection.key", schemas, () => key);
       context.rpc.register("cli.status", schemas, setup.status);
       context.rpc.register("cli.install", schemas, setup.start);
+      context.rpc.register("connection.status", schemas, () => state);
+      context.rpc.register("connection.refresh", schemas, () => startAuthentication(false));
+      context.rpc.register("connection.login", schemas, () => startAuthentication(true));
+      context.rpc.register("connection.login-url", schemas, () => loginUrl);
+      if (setup.status() === "ready") startAuthentication(false);
     },
   }),
 });
