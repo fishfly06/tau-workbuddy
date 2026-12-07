@@ -1,14 +1,14 @@
 {
   "id": "fishfly.tau-workbuddy",
   "name": "WorkBuddy",
-  "description": "将本机已登录的 WorkBuddy CLI 接入 Tau，并在应用启动时自动运行本地桥接服务。",
+  "description": "在 Windows 版 Tau 中连接国内版 WorkBuddy，使用账号可用的文本模型。",
   "categories": ["ai"],
   "keywords": [
     "WorkBuddy",
     "CodeBuddy",
     "模型"
   ],
-  "version": "0.1.3",
+  "version": "0.1.4",
   "targets": {
     "desktop": {
       "minAppVersion": "0.74.0"
