@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decodeAnswer, toolPrefix, catalogFromHelp, createBridgeServer, startBridge } from './bridge.mjs';
+
+test('uses CLI order, deduplicates ids and matches capacities by exact ID', () => {
+  const help = '--model <model>   Currently supported: (new-free,\n  new-paid, new-free, unknown)';
+  const rows = catalogFromHelp(help, [
+    {id:'retired'}, {id:'new-paid', name:'Same', maxInputTokens:1000, maxOutputTokens:50},
+    {id:'new-free', name:'Same', maxInputTokens:2000, maxOutputTokens:20}
+  ]);
+  assert.deepEqual(rows.map(r => r.id), ['new-free','new-paid','unknown']);
+  assert.equal(rows[0].context_length, 2000);
+  assert.equal(rows[1].max_output_tokens, 50);
+  assert.equal(rows[2].context_length, undefined);
+  assert.throws(() => catalogFromHelp('unrecognized help', []));
+});
+
+test('returns ordinary text without interpreting JSON examples as tool calls', () => {
+  assert.deepEqual(decodeAnswer('{"name":"read"}', []), { content: '{"name":"read"}' });
+});
+
+test('only returns calls for tools declared by Tau', () => {
+  const answer = toolPrefix + JSON.stringify({name:'lookup', arguments:{id:7}});
+  const tools = [{type:'function', function:{name:'lookup'}}];
+  const call = decodeAnswer(answer, tools).tool_calls[0];
+  assert.equal(call.function.arguments, '{"id":7}');
+  assert.equal(call.function.name, 'lookup');
+  assert.throws(() => decodeAnswer(answer, []));
+});
+
+test('rejects short bridge keys before opening a local service', () => {
+  assert.throws(() => createBridgeServer('short'), /Missing local bridge key/);
+});
+
+test('starts on loopback and rejects requests without the configured key', async () => {
+  const bridge = await startBridge('a'.repeat(64), 0);
+  try {
+    const response = await fetch(`http://127.0.0.1:${bridge.port}/v1/models`);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), {error:{message:'Invalid bridge key'}});
+    const invalid = await fetch(`http://127.0.0.1:${bridge.port}/v1/chat/completions`, {
+      method:'POST', headers:{authorization:'Bearer ' + 'a'.repeat(64)}, body:'null'
+    });
+    assert.equal(invalid.status, 400);
+    await assert.rejects(startBridge('a'.repeat(64), bridge.port), { code:'EADDRINUSE' });
+  } finally {
+    await bridge.close();
+  }
+});
