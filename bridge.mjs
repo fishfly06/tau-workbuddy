@@ -8,9 +8,10 @@ import { readdir, stat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
-export const toolPrefix = 'TAU_TOOL_CALL ';
+export const toolPrefix = 'TAU_TOOL_CALL';
+const toolStart = new RegExp(toolPrefix + '(?=[{ \\t\\r\\n])');
 export function decodeAnswer(answer, tools) {
-  const start = answer.indexOf(toolPrefix);
+  const start = answer.search(toolStart);
   if (start < 0) return { content: answer };
   const before = answer.slice(0, start);
   // Only accept a terminal instruction after plain prose, outside Markdown examples.
@@ -38,11 +39,11 @@ export function createAnswerStream(onText) {
     push(delta) {
       if (foundMarker) return;
       pending += delta;
-      let end = pending.indexOf(toolPrefix);
+      let end = pending.search(toolStart);
       foundMarker = end >= 0;
       if (!foundMarker) {
         end = pending.length;
-        for (let size = Math.min(toolPrefix.length - 1, end); size > 0; size--) {
+        for (let size = Math.min(toolPrefix.length, end); size > 0; size--) {
           if (pending.endsWith(toolPrefix.slice(0, size))) {
             end -= size;
             break;

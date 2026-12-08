@@ -62,10 +62,27 @@ test('keeps quoted, fenced and non-terminal tool examples as text', () => {
   const tools = [{type:'function', function:{name:'lookup'}}];
   const command = 'TAU_TOOL_CALL {"name":"lookup","arguments":{"id":7}}';
   for (const answer of [
+    'TAU_TOOL_CALLBACK is ordinary text.',
     `示例：\`${command}\``,
     `示例：\n\`\`\`text\n${command}`,
     `示例：\n${command}\n这是一条例子。`,
   ]) assert.deepEqual(decodeAnswer(answer, tools), {content:answer});
+});
+
+test('GLM search with no space before the JSON survives character-by-character streaming', () => {
+  const content = '我先在资料里定位这段话的出处。';
+  const command = 'TAU_TOOL_CALL{"name":"vibe_learning_query","arguments":{"operation":"search"}}';
+  const chunks = [];
+  const stream = createAnswerStream(text => chunks.push(text));
+  for (const char of content + command) stream.push(char);
+  assert.equal(chunks.join(''), content);
+  const message = stream.finish(content + command, [{type:'function', function:{name:'vibe_learning_query'}}]);
+  assert.equal(message.content, content);
+  assert.deepEqual(message.tool_calls.map(call => call.function), [
+    {name:'vibe_learning_query', arguments:'{"operation":"search"}'},
+  ]);
+  assert.equal(chunks.join(''), content);
+  assert.throws(() => decodeAnswer(content + command, []), /Invalid tool/);
 });
 
 test('streams prose promptly and withholds a split tool marker until the CLI result', () => {
