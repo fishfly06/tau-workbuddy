@@ -10,14 +10,60 @@ import { promisify } from 'node:util';
 
 export const toolPrefix = 'TAU_TOOL_CALL ';
 export function decodeAnswer(answer, tools) {
-  if (!answer.startsWith(toolPrefix)) return { content: answer };
-  const call = JSON.parse(answer.slice(toolPrefix.length));
-  if (!tools.some(t => t.type === 'function' && t.function.name === call.name) ||
+  const start = answer.indexOf(toolPrefix);
+  if (start < 0) return { content: answer };
+  const before = answer.slice(0, start);
+  // Only accept a terminal instruction after plain prose, outside Markdown examples.
+  if (before && (!/(?:^|[。！？.!?\r\n]) {0,3}$/.test(before) ||
+      /(?:^|\n)(?: {0,3}(?:`{3}|~{3}|>)| {4}|\t)|[:：]\s*$/.test(before))) {
+    return { content: answer };
+  }
+  let call;
+  try { call = JSON.parse(answer.slice(start + toolPrefix.length)); }
+  catch (error) {
+    if (before) return { content: answer };
+    throw error;
+  }
+  if (!call || !tools.some(t => t.type === 'function' && t.function.name === call.name) ||
       !call.arguments || typeof call.arguments !== 'object' || Array.isArray(call.arguments)) {
     throw Error('Invalid tool requested by the model.');
   }
-  return { content: null, tool_calls: [{ id: 'call_' + randomUUID(), type: 'function',
+  return { content: before || null, tool_calls: [{ id: 'call_' + randomUUID(), type: 'function',
     function: { name: call.name, arguments: JSON.stringify(call.arguments) } }] };
+}
+
+export function createAnswerStream(onText) {
+  let sent = '', pending = '', foundMarker = false;
+  return {
+    push(delta) {
+      if (foundMarker) return;
+      pending += delta;
+      let end = pending.indexOf(toolPrefix);
+      foundMarker = end >= 0;
+      if (!foundMarker) {
+        end = pending.length;
+        for (let size = Math.min(toolPrefix.length - 1, end); size > 0; size--) {
+          if (pending.endsWith(toolPrefix.slice(0, size))) {
+            end -= size;
+            break;
+          }
+        }
+      }
+      if (end) {
+        const text = pending.slice(0, end);
+        onText(text);
+        sent += text;
+      }
+      pending = pending.slice(end);
+    },
+    finish(answer, tools) {
+      const message = decodeAnswer(answer, tools);
+      if (message.content?.startsWith(sent) && message.content.length > sent.length) {
+        onText(message.content.slice(sent.length));
+      }
+      return message;
+    },
+  };
 }
 
 const port = 48763;
@@ -124,7 +170,8 @@ async function complete(body, signal, onText) {
   child.stdin.on('error', () => {});
   child.stderr.resume();
   child.stdin.end(JSON.stringify({ messages: body.messages, tools, tool_choice: body.tool_choice }));
-  let partial = '', emitted = 0, result, rejectedModel = false;
+  const stream = createAnswerStream(onText);
+  let result, rejectedModel = false;
   try {
     for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
       if (!line.trim()) continue;
@@ -136,11 +183,7 @@ async function complete(body, signal, onText) {
         item.type === 'text' && /^400 model .*not allowed for user type/i.test(item.text))) rejectedModel = true;
       const delta = event.event?.delta;
       if (event.type === 'stream_event' && delta?.type === 'text_delta') {
-        partial += delta.text;
-        if (!toolPrefix.startsWith(partial) && !partial.startsWith(toolPrefix)) {
-          onText(partial.slice(emitted));
-          emitted = partial.length;
-        }
+        stream.push(delta.text);
       }
     }
     if (spawnError) throw spawnError;
@@ -149,10 +192,7 @@ async function complete(body, signal, onText) {
       if (/login|authentication required/i.test(JSON.stringify(result ?? {}))) throw Error(loginError);
       throw Error('WorkBuddy CLI 未返回成功结果。请检查 CLI 登录状态和所选模型权限。');
     }
-    const message = decodeAnswer(result.result, tools);
-    if (message.content && emitted === 0) onText(message.content);
-    else if (emitted && message.content?.startsWith(partial)) onText(message.content.slice(emitted));
-    return message;
+    return stream.finish(result.result, tools);
   } finally { if (child.exitCode === null) child.kill(); }
 }
 
