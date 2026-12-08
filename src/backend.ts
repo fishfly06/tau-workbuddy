@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineBackend } from "@tau/plugins/backend";
-import { cliEnvironment, cliPath, cliPrefix, dataDir, nodeExecutable, startBridge } from "../bridge.mjs";
+import { cliPath, cliPrefix, dataDir, nodeExecutable, startBridge } from "../bridge.mjs";
 import { createCliSetup } from "../cli-setup.mjs";
-import { authenticate, checkLogin } from "../acp.mjs";
+import { authenticate, checkLogin } from "../workbuddy-auth.mjs";
 
 const noParameters = {
   parse(value: unknown) {
@@ -60,8 +60,8 @@ export default defineBackend({
         state = signIn ? "signing-in" : "checking";
         loginUrl = "";
         const run = async () => {
-          const options = { node: nodeExecutable(), cli: cliPath, cwd: dataDir, env: cliEnvironment(), signal: context.signal };
-          state = signIn ? await authenticate({ ...options, onUrl: (url: string) => { loginUrl = url; } }) : await checkLogin(options);
+          const options = { signal: context.signal };
+          state = signIn ? await authenticate({ ...options, onUrl: (url: string) => { loginUrl = url; } }) : await checkLogin();
         };
         operation = run().catch(() => { state = signIn ? "login-failed" : "check-failed"; })
           .finally(() => { loginUrl = ""; operation = undefined; });

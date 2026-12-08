@@ -105,8 +105,10 @@ function ConnectionSettings({ context }: PluginSettingsProps) {
           {connection.data === "signing-in" && authorization.data && (
             <a href={authorization.data} target="_blank" rel="noopener noreferrer">打开 WorkBuddy 官方授权页</a>
           )}
-          {(connection.data === "logged-out" || connection.data === "login-failed") && (
-            <Button onClick={() => authenticate.mutate("connection.login")} disabled={authenticate.isPending}>登录 WorkBuddy</Button>
+          {(connection.data === "logged-in" || connection.data === "logged-out" || connection.data === "login-failed") && (
+            <Button onClick={() => authenticate.mutate("connection.login")} disabled={authenticate.isPending}>
+              {connection.data === "logged-in" ? "重新授权 WorkBuddy" : "登录 WorkBuddy"}
+            </Button>
           )}
           {connection.data !== "checking" && connection.data !== "signing-in" && (
             <Button onClick={() => authenticate.mutate("connection.refresh")} disabled={authenticate.isPending}>重新检测登录</Button>
